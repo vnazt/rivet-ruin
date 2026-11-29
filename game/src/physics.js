@@ -16,6 +16,7 @@ import {
   BOMB_RADIUS,
   BOMB_FUSE,
   BOMB_KICK,
+  FATIGUE,
 } from './config.js';
 import { MATERIALS } from './materials.js';
 import { createRandom } from './random.js';
@@ -43,6 +44,9 @@ export class Particle {
 
 // A beam holds two particles at a rest length. It measures its own strain
 // every step and snaps when the stretch passes its material's break strain.
+// It also remembers where it was built (builtMid) and how much structural
+// fatigue it has taken (damage 0..1): a spanning beam that sags too far
+// below its built position cracks and gives way — see accumulateFatigue.
 export class Beam {
   constructor(a, b, matId) {
     this.id = NEXT_ID++;
@@ -52,6 +56,10 @@ export class Beam {
     this.rest = Math.hypot(b.x - a.x, b.y - a.y);
     this.broken = false;
     this.strain = 0;
+    this.damage = 0;
+    this.spanning = false;
+    this.builtMidX = (a.x + b.x) / 2;
+    this.builtMidY = (a.y + b.y) / 2;
   }
   get length() {
     return Math.hypot(this.b.x - this.a.x, this.b.y - this.a.y);
@@ -141,6 +149,7 @@ export class PhysicsWorld {
     this.explosions = 0;
     this.cart = null;
     this.running = false;
+    this._spanDirty = true;
   }
 
   addTerrain(x1, y1, x2, y2) {
@@ -271,6 +280,7 @@ export class PhysicsWorld {
       }
     }
     this.checkBreaks();
+    this.accumulateFatigue();
     this.updateBombs();
     this.updateRockets();
     this.updateFx();
@@ -507,6 +517,96 @@ export class PhysicsWorld {
     }
   }
 
+  // computeSpan marks every beam that belongs to a span: a beam whose two
+  // ends can each reach a pinned anchor through unbroken beams and ropes
+  // WITHOUT using this beam, and the two ends reach different anchors. A
+  // deck beam between two cliffs qualifies; a cantilever, a vehicle, a
+  // free-standing tower and a dangling end do not — they never fatigue, so
+  // a swinging arm or a flying rig is never punished for moving.
+  computeSpan() {
+    const links = new Map();
+    const addLink = (p, q, b) => {
+      if (!links.has(p)) links.set(p, []);
+      links.get(p).push([q, b]);
+    };
+    for (const b of this.beams) {
+      if (b.broken) continue;
+      addLink(b.a, b.b, b);
+      addLink(b.b, b.a, b);
+    }
+    for (const r of this.ropes) {
+      if (r.broken) continue;
+      addLink(r.a, r.b, r);
+      addLink(r.b, r.a, r);
+    }
+    // reachWithout(start, skip) returns the pinned particles reachable
+    // from start without travelling along skip.
+    const reachWithout = (start, skip) => {
+      const found = new Set();
+      const seen = new Set([start]);
+      const queue = [start];
+      while (queue.length) {
+        const p = queue.pop();
+        if (p.pinned) found.add(p);
+        for (const [q, link] of links.get(p) ?? []) {
+          if (link === skip || seen.has(q)) continue;
+          seen.add(q);
+          queue.push(q);
+        }
+      }
+      return found;
+    };
+    for (const b of this.beams) {
+      if (b.broken) {
+        b.spanning = false;
+        continue;
+      }
+      const fromA = reachWithout(b.a, b);
+      const fromB = reachWithout(b.b, b);
+      // Spanning when the two ends reach different anchors without this
+      // beam: the beam lies on a load path between two pins. (The sets
+      // overlap in a triangulated truss — either end reaches every anchor
+      // through the frame — so the test is "some pair differs", not
+      // "some pin is missing from the other set". A dangling end reaches
+      // no pin at all, so it never qualifies.)
+      b.spanning = [...fromA].some((p) => [...fromB].some((q) => q !== p));
+    }
+  }
+
+  // accumulateFatigue gives spanning beams a memory for being bent too far.
+  // A beam whose midpoint has dropped below where it was built is carrying
+  // more deflection than its material tolerates, so it takes damage while
+  // it sags — faster the further past the threshold — and heals when the
+  // load lifts. At damage 1 it snaps, with the same snap event, chips and
+  // slow-mo as a beam that broke from strain. Measured: a good truss
+  // sustains ~10-12 px of sag (brief spike 16 px), a flat deck sags past
+  // 20 px after ~4.7 s and keeps going to 50 px, so the wood threshold of
+  // 20 px separates them and the deck gives way ~2 s after it starts to
+  // sag badly. Steel tolerates a deeper sag and fatigues half as fast.
+  accumulateFatigue() {
+    if (this._spanDirty) {
+      this.computeSpan();
+      this._spanDirty = false;
+    }
+    for (const beam of this.beams) {
+      if (beam.broken || !beam.spanning) continue;
+      const sag = Math.max(0, beam.midY - beam.builtMidY);
+      const f = FATIGUE[beam.mat.id] ?? FATIGUE.wood;
+      if (sag > f.threshold) {
+        beam.damage += (sag - f.threshold) * f.rate * STEP;
+        if (beam.damage >= 1) {
+          beam.damage = 1;
+          beam.broken = true;
+          this.brokenCount++;
+            this.events.push({ type: 'snap', x: beam.midX, y: beam.midY, mat: beam.mat.id });
+          this.burstChips(beam.midX, beam.midY, beam.mat.id === 'steel' ? 4 : 8);
+        }
+      } else if (beam.damage > 0) {
+        beam.damage = Math.max(0, beam.damage - FATIGUE.recovery * STEP);
+      }
+    }
+  }
+
   updateBombs() {
     for (const bomb of this.bombs) {
       if (bomb.exploded) continue;
@@ -603,5 +703,6 @@ export class PhysicsWorld {
     this.explosions = 0;
     this.cart = null;
     this.running = false;
+    this._spanDirty = true;
   }
 }

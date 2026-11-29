@@ -205,12 +205,17 @@ function runGame() {
         game.slowmoUntil = performance.now() + 500;
       }
     }
-    // The loudest beam creaks before it lets go.
+    // The loudest beam creaks before it lets go — by live strain, or by
+    // the fatigue it has taken from sagging too long.
     let maxRatio = 0;
+    let maxDamage = 0;
     for (const b of game.world.beams) {
-      if (!b.broken) maxRatio = Math.max(maxRatio, b.strain / b.mat.breakStrain);
+      if (!b.broken) {
+        maxRatio = Math.max(maxRatio, b.strain / b.mat.breakStrain);
+        maxDamage = Math.max(maxDamage, b.damage ?? 0);
+      }
     }
-    if (maxRatio > 0.6 && performance.now() > game.creakAt) {
+    if ((maxRatio > 0.6 || maxDamage > 0.5) && performance.now() > game.creakAt) {
       audio.creak();
       game.creakAt = performance.now() + 500;
     }

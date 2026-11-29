@@ -8,9 +8,9 @@ import { PhysicsWorld } from './physics.js';
 import { LEVELS, levelById, buildTower } from './levels.js';
 import { Builder } from './tools.js';
 
-const COVER_STEPS = 115;
+const COVER_STEPS = 240;
 const FLIGHT_STEPS = 40;
-const DEMOLITION_STEPS = 120;
+const DEMOLITION_STEPS = 150;
 
 // frameCamera centres the view on a focus point, clamped to the level.
 export function frameCamera(level, fx, fy) {
@@ -40,13 +40,14 @@ export function startSim(level, builder, seed) {
   return { world, ctx };
 }
 
-// spawnWreckingBall hangs a heavy steel ball from the crane jib on a rope,
-// pulled back so the blast flings it up and it comes back down through the
-// tower on a taut rope just as the blasted lattice falls — the staged frame
-// catches it crashing through the collapse, not short of the tower.
+// spawnWreckingBall hangs a heavy steel ball from the crane jib's end
+// (430,110), pulled back to (250,240): the rope is ~222 px, so the ball
+// swings through the tower face (x=520) at speed and smashes the
+// lower-left columns before the bombs blow. Heavier than v1 (mass 10, not
+// 6) so the hit breaks beams instead of bouncing off.
 export function spawnWreckingBall(world) {
-  const anchor = world.anchors.find((a) => a.x === 340 && a.y === 110) ?? world.addAnchor(340, 110);
-  const ball = world.addParticle(175, 260, { r: 20, mass: 6, kind: 'wheel' });
+  const anchor = world.anchors.find((a) => a.x === 430 && a.y === 110) ?? world.addAnchor(430, 110);
+  const ball = world.addParticle(250, 240, { r: 20, mass: 10, kind: 'wheel' });
   if (!ball) return null;
   const wheel = { p: ball, r: 20, motor: false, angle: 0, spin: 0 };
   world.wheels.push(wheel);
@@ -107,45 +108,43 @@ export function freeBuilder(level) {
   return new Builder({ ...level, budget: Infinity });
 }
 
-// buildCoverTruss builds the cover shot's bridge: the reference deck plus a
-// top chord, verticals and diagonal bracing — a truss, not a flat deck. It is
-// taller than the deck alone, so when the bombs blow the break reads at a
-// glance: big dangling sections instead of a thin sagging line. One diagonal
-// is steel, the rest wood.
-export function buildCoverTruss(builder) {
+// buildCoverBridge builds the cover shot's bridge: a short truss — the flat
+// reference deck plus a top chord 30 px above it, verticals and diagonals,
+// all wood. It holds its own weight (sag ~10 px, no damage) but the cart's
+// load pushes it past the fatigue threshold, so it groans, glows red,
+// cracks, and gives way under the cart — the load-bearing idea in one frame.
+// A flat deck was tried first and reads too thin at screenshot scale; the
+// truss is the same idea with a structure tall enough to read. $233, inside
+// the level's $500 budget: the staging uses the same Builder and the same
+// budget cap as the player, so the HUD reads honestly.
+export function buildCoverBridge(builder) {
   // Deck: the reference deck, unchanged.
   builder.addBeam(430, 360, 535, 360, 'wood');
   builder.addBeam(535, 360, 640, 362, 'wood');
   builder.addBeam(640, 362, 745, 360, 'wood');
   builder.addBeam(745, 360, 850, 360, 'wood');
-  // Top chord, 60 px above the deck.
-  builder.addBeam(430, 300, 535, 300, 'wood');
-  builder.addBeam(535, 300, 640, 300, 'wood');
-  builder.addBeam(640, 300, 745, 300, 'wood');
-  builder.addBeam(745, 300, 850, 300, 'wood');
+  // Top chord, 30 px above the deck.
+  builder.addBeam(430, 330, 535, 330, 'wood');
+  builder.addBeam(535, 330, 640, 330, 'wood');
+  builder.addBeam(640, 330, 745, 330, 'wood');
+  builder.addBeam(745, 330, 850, 330, 'wood');
   // Verticals.
-  builder.addBeam(535, 360, 535, 300, 'wood');
-  builder.addBeam(640, 362, 640, 300, 'wood');
-  builder.addBeam(745, 360, 745, 300, 'wood');
+  builder.addBeam(430, 360, 430, 330, 'wood');
+  builder.addBeam(535, 360, 535, 330, 'wood');
+  builder.addBeam(640, 362, 640, 330, 'wood');
+  builder.addBeam(745, 360, 745, 330, 'wood');
   // Diagonals.
-  builder.addBeam(430, 360, 535, 300, 'wood');
-  builder.addBeam(535, 360, 640, 300, 'steel');
-  builder.addBeam(640, 362, 745, 300, 'wood');
-  builder.addBeam(745, 360, 850, 300, 'wood');
+  builder.addBeam(430, 360, 535, 330, 'wood');
+  builder.addBeam(535, 360, 640, 330, 'wood');
+  builder.addBeam(640, 362, 745, 330, 'wood');
+  builder.addBeam(745, 360, 850, 330, 'wood');
 }
 
 function stageCover(seed) {
   const level = levelById('gorge');
-  // The truss + two bombs costs $451, inside the level's $500 budget: the
-  // staging uses the same Builder and the same budget cap as the player, so
-  // the HUD reads honestly and the shot is a build a player could make.
+  // The truss, no bombs: the collapse comes from fatigue alone.
   const builder = new Builder(level);
-  buildCoverTruss(builder);
-  // Two bombs strapped under the mid-span, one each side of centre, blow the
-  // bridge wide open: the deck breaks mid-span and the cart is left crossing
-  // the wreckage.
-  builder.addPart('bomb', 600, 380, {});
-  builder.addPart('bomb', 680, 380, {});
+  buildCoverBridge(builder);
   const { world, ctx } = startSim(level, builder, seed);
   for (let i = 0; i < COVER_STEPS; i++) world.stepPhysics();
   const view = baseView(level, builder, world, ctx);

@@ -21,6 +21,21 @@ export const BOMB_RADIUS = 135; // px, blast radius
 export const BOMB_FUSE = 1.5; // seconds from sim start to detonation
 export const BOMB_KICK = 30; // px, position nudge at the blast centre
 
+// Structural fatigue: a beam that belongs to a span pinned at both ends and
+// sags too far below where it was built is being bent past its design
+// deflection. It takes damage while it sags and heals when the load lifts;
+// at damage 1 it snaps, like a beam that broke from strain. Wood gives
+// way sooner than steel. Thresholds are in px of midpoint drop; rates in
+// damage per px of excess sag per second; recovery in damage per second.
+// Measured (verify/probe-sag.mjs): a good triangulated truss sustains
+// ~10-12 px of sag (brief spike 16 px), a flat deck sags past 20 px after
+// ~4.7 s and keeps going to 50 px — so 20 px separates them cleanly.
+export const FATIGUE = {
+  wood: { threshold: 20, rate: 0.15 },
+  steel: { threshold: 30, rate: 0.075 },
+  recovery: 0.5,
+};
+
 // Build costs. Beams and ropes charge per pixel of length; parts are flat.
 export const COST = {
   wood: 1 / 6,

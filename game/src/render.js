@@ -228,10 +228,46 @@ export function createRenderer(canvas) {
   }
 
   function strainColor(beam) {
-    const ratio = clamp(beam.strain / beam.mat.breakStrain, 0, 1);
+    // Heat is the worse of the live strain and the accumulated fatigue, so
+    // a beam that has been sagging too long glows amber, then red, before
+    // it lets go — the warning is the damage itself, not decoration. The
+    // halo is drawn wide on purpose: at screenshot scale a thin glow does
+    // not read, and a beam about to snap must read at a glance.
+    const ratio = clamp(Math.max(beam.strain / beam.mat.breakStrain, beam.damage ?? 0), 0, 1);
     if (ratio < 0.45) return null;
-    if (ratio < 0.75) return `rgba(232,161,60,${0.35 + ratio * 0.4})`;
-    return `rgba(224,90,78,${0.4 + ratio * 0.5})`;
+    if (ratio < 0.75) return `rgba(232,161,60,${0.45 + ratio * 0.4})`;
+    return `rgba(224,90,78,${0.5 + ratio * 0.45})`;
+  }
+
+  // drawCracks marks a fatigued beam as damaged: dark zigzag splits across
+  // the beam at deterministic spots, more of them as the damage grows. The
+  // positions come from hash(beam.id), so a staged shot renders the same
+  // cracks every time.
+  function drawCracks(beam) {
+    const d = beam.damage ?? 0;
+    if (d < 0.3) return;
+    const a = beam.a;
+    const b = beam.b;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const n = d < 0.6 ? 2 : d < 0.85 ? 3 : 4;
+    ctx.strokeStyle = 'rgba(20,16,12,0.95)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < n; i++) {
+      const u = 0.2 + hash(beam.id * 7 + i * 13) * 0.6;
+      const cx = a.x + dx * u;
+      const cy = a.y + dy * u;
+      const w = beam.mat.width / 2 + 5;
+      const jog = (hash(beam.id * 3 + i * 29) - 0.5) * 8;
+      ctx.beginPath();
+      ctx.moveTo(cx - nx * w, cy - ny * w);
+      ctx.lineTo(cx + jog * 0.4, cy + (hash(beam.id * 11 + i) - 0.5) * 6);
+      ctx.lineTo(cx + nx * w, cy + ny * w);
+      ctx.stroke();
+    }
   }
 
   function drawBeam(beam) {
@@ -245,10 +281,12 @@ export function createRenderer(canvas) {
     const nx = -dy / len;
     const ny = dx / len;
     // Strain glow first, so the beam reads as loaded before it snaps.
+    // A fatigued beam glows from its damage even when its live strain is
+    // low: the halo is wide so it reads at screenshot scale.
     const glow = strainColor(beam);
     if (glow) {
       ctx.strokeStyle = glow;
-      ctx.lineWidth = mat.width + 6;
+      ctx.lineWidth = mat.width + 14;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -266,6 +304,18 @@ export function createRenderer(canvas) {
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
+    // A fatigued beam runs hot: tint it red in proportion to its damage,
+    // so a bridge about to give way reads as red-hot at a glance, not
+    // just as a halo around an unchanged beam.
+    const dmg = beam.damage ?? 0;
+    if (dmg > 0.3) {
+      ctx.strokeStyle = `rgba(224,60,40,${(dmg - 0.3) * 0.9})`;
+      ctx.lineWidth = mat.width;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
     if (mat.id === 'wood') {
       // Wood grain: one darker line along the beam, offset to one side.
       ctx.strokeStyle = mat.dark;
@@ -299,6 +349,8 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(b.x, b.y, 2.6, 0, Math.PI * 2);
     ctx.fill();
+    // Fatigue cracks, so a beam that is about to give way reads as damaged.
+    drawCracks(beam);
   }
 
   function drawRope(rope) {

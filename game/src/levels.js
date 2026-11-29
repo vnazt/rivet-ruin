@@ -107,7 +107,12 @@ export const LEVELS = [
     },
     checkLose(world) {
       if (!world.cart) return false;
-      return world.cart.root.y > 398 || world.time > 60;
+      // The cart is in the drink when its lowest part — a wheel, not just
+      // the body — drops below the deck line: a cart sitting on the gorge
+      // floor after its bridge snapped must fail at once, not hang until
+      // the clock runs out.
+      const lowest = Math.max(world.cart.root.y, ...world.cart.wheels.map((w) => w.p.y));
+      return lowest > 398 || world.time > 60;
     },
     stars(cost) {
       if (cost <= 150) return 3;
@@ -173,11 +178,11 @@ export const LEVELS = [
     terrain: [
       [0, 360, 1280, 360],
       [150, 360, 150, 110],
-      [150, 110, 340, 110],
+      [150, 110, 430, 110],
     ],
     anchors: [
       [150, 360],
-      [340, 110],
+      [430, 110],
     ],
     cartStart: null,
     flag: null,
