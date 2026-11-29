@@ -136,9 +136,10 @@ export function buildCoverTruss(builder) {
 
 function stageCover(seed) {
   const level = levelById('gorge');
-  // The truss + two bombs costs more than the level's budget; the view shows
-  // the builder's own (uncapped) level so the HUD reads honestly.
-  const builder = freeBuilder(level);
+  // The truss + two bombs costs $451, inside the level's $500 budget: the
+  // staging uses the same Builder and the same budget cap as the player, so
+  // the HUD reads honestly and the shot is a build a player could make.
+  const builder = new Builder(level);
   buildCoverTruss(builder);
   // Two bombs strapped under the mid-span, one each side of centre, blow the
   // bridge wide open: the deck breaks mid-span and the cart is left crossing
@@ -147,7 +148,7 @@ function stageCover(seed) {
   builder.addPart('bomb', 680, 380, {});
   const { world, ctx } = startSim(level, builder, seed);
   for (let i = 0; i < COVER_STEPS; i++) world.stepPhysics();
-  const view = baseView(builder.level, builder, world, ctx);
+  const view = baseView(level, builder, world, ctx);
   view.time = world.time;
   view.progress = level.checkWin(world, ctx).progress;
   view.camera = frameCamera(level, world.cart ? world.cart.root.x : 640, 300);

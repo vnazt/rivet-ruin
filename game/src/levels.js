@@ -79,7 +79,7 @@ export const LEVELS = [
     name: 'SPAN THE GORGE',
     tagline: 'Bridge the gap. Get the cart across.',
     goal: 'Build a bridge, then drive the cart to the red flag.',
-    budget: 300,
+    budget: 500,
     worldW: 1280,
     worldH: 480,
     terrain: [
